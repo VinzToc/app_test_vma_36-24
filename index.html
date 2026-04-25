@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Test VMA — 10 min</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+<!-- ══ FIREBASE SDK ══ -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import {
+    getFirestore, collection, addDoc, getDocs, serverTimestamp
+  } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+  // ⚠️  REMPLACEZ ces valeurs par votre propre config Firebase
+  const firebaseConfig = {
+  apiKey: "AIzaSyAeA4XnnrH3BoNylEZf1w8nVoVwnJFJGuM",
+  authDomain: "test-vma-3546d.firebaseapp.com",
+  databaseURL: "https://test-vma-3546d-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "test-vma-3546d",
+  storageBucket: "test-vma-3546d.firebasestorage.app",
+  messagingSenderId: "301065949956",
+  appId: "1:301065949956:web:52537c7314fb3e4e503651",
+  measurementId: "G-8V8QQVJFB8"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db  = getFirestore(app);
+
+  // Sauvegarde d'un résultat
+  window._fbSaveResult = async (payload) => {
+    try {
+      await addDoc(collection(db, "resultats_vma"), {
+        ...payload, createdAt: serverTimestamp()
+      });
+      return true;
+    } catch (e) { console.error("Firebase save error:", e); return false; }
+  };
+
+  // Historique d'un coureur (filtrage client-side, insensible à la casse)
+  window._fbGetHistory = async (nom, prenom) => {
+    try {
+      const nomUp    = nom.trim().toUpperCase();
+      const prenomUp = prenom.trim().toUpperCase();
+      const snap     = await getDocs(collection(db, "resultats_vma"));
+      const results  = [];
+      snap.forEach(doc => {
+        const d = doc.data();
+        if (
+          d.coureur &&
+          d.coureur.nom?.toUpperCase()    === nomUp &&
+          d.coureur.prenom?.toUpperCase() === prenomUp
+        ) results.push({ id: doc.id, ...d });
+      });
+      results.sort((a,b) => (a.createdAt?.seconds??0) - (b.createdAt?.seconds??0));
+      return results;
+    } catch (e) { console.error("Firebase history error:", e); return null; }
+  };
+
+  // Export complet (admin)
+  window._fbGetAll = async () => {
+    try {
+      const snap = await getDocs(collection(db, "resultats_vma"));
+      const rows = [];
+      snap.forEach(doc => rows.push({ id: doc.id, ...doc.data() }));
+      rows.sort((a,b) => (a.createdAt?.seconds??0) - (b.createdAt?.seconds??0));
+      return rows;
+    } catch (e) { console.error("Firebase getAll error:", e); return null; }
+  };
+</script>
+
+<style>
+  :root {
+    --bg: #0d0f14;
+    --surface: #161a24;
+    --surface2: #1e2433;
+    --green: #00e676;
+    --green-dim: #00b359;
+    --orange: #ff6d2d;
+    --red: #ff3b5c;
+    --blue: #3d8bff;
+    --purple: #a855f7;
+    --text: #f0f2f8;
+    --text-dim: #7a8099;
+    --border: rgba(255,255,255,0.07);
+  }
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body {
+    background:var(--bg); color:var(--text); font-family:'Outfit',sans-serif;
+    height:100dvh; width:100vw; overflow:hidden; display:flex; flex-direction:column;
+  }
+
+  /* ══ MODAL IDENTITÉ ══ */
+  #identity-modal {
+    position:fixed; inset:0; background:rgba(0,0,0,0.92); z-index:200;
+    display:flex; align-items:center; justify-content:center;
+    padding:16px; backdrop-filter:blur(10px); overflow-y:auto;
+  }
+  #identity-modal.hidden { display:none; }
+  .identity-card {
+    background:var(--surface); border:1px solid var(--border); border-radius:20px;
+    padding:24px 20px 22px; max-width:400px; width:100%;
+    display:flex; flex-direction:column; gap:16px; box-sizing:border-box;
+  }
+  .identity-card h2 {
+    font-family:'Bebas Neue',sans-serif; font-size:1.8rem; letter-spacing:4px;
+    color:var(--green); text-align:center; line-height:1;
+  }
+  .identity-card > p {
+    font-size:0.75rem; color:var(--text-dim); text-align:center;
+    letter-spacing:0.5px; text-transform:uppercase; margin-top:-8px;
+  }
+  .id-section { display:flex; flex-direction:column; gap:8px; }
+  .id-section-title {
+    font-size:0.65rem; color:var(--green); text-transform:uppercase;
+    letter-spacing:2px; font-weight:600; padding-bottom:4px;
+    border-bottom:1px solid rgba(0,230,118,0.2);
+  }
+  .id-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  @media (max-width:340px) { .id-row { grid-template-columns:1fr; } }
+  .id-field { display:flex; flex-direction:column; gap:4px; min-width:0; }
+  .id-field label { font-size:0.62rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:1.5px; }
+  .id-field input {
+    background:var(--surface2); border:1.5px solid var(--border); border-radius:10px;
+    color:var(--text); font-family:'Outfit',sans-serif; font-size:1rem; padding:9px 10px;
+    outline:none; transition:border-color 0.2s; -webkit-appearance:none;
+    width:100%; min-width:0; box-sizing:border-box;
+  }
+  .id-field input:focus { border-color:var(--green); }
+  .id-field input::placeholder { color:var(--text-dim); opacity:0.6; }
+  #btn-start-test {
+    background:var(--blue); color:#fff; border:none; border-radius:14px;
+    font-family:'Bebas Neue',sans-serif; font-size:1.5rem; letter-spacing:3px;
+    padding:16px; cursor:pointer; transition:all 0.15s;
+    box-shadow:0 4px 24px rgba(61,139,255,0.3);
+  }
+  #btn-start-test:active { transform:scale(0.97); }
+  #btn-show-admin {
+    background:none; border:1px solid var(--border); border-radius:10px;
+    color:var(--text-dim); font-family:'Outfit',sans-serif; font-size:0.72rem;
+    letter-spacing:1px; padding:8px; cursor:pointer; text-transform:uppercase;
+    transition:border-color 0.2s, color 0.2s;
+  }
+  #btn-show-admin:hover { border-color:var(--purple); color:var(--purple); }
+
+  /* ══ MODAL ADMIN ══ */
+  #admin-modal {
+    position:fixed; inset:0; background:rgba(0,0,0,0.95); z-index:300;
+    display:flex; align-items:center; justify-content:center;
+    padding:16px; backdrop-filter:blur(12px); overflow-y:auto;
+  }
+  #admin-modal.hidden { display:none; }
+  .admin-card {
+    background:var(--surface); border:1px solid rgba(168,85,247,0.35); border-radius:20px;
+    padding:24px 20px; max-width:420px; width:100%;
+    display:flex; flex-direction:column; gap:14px; box-sizing:border-box;
+  }
+  .admin-card h2 {
+    font-family:'Bebas Neue',sans-serif; font-size:1.6rem; letter-spacing:4px;
+    color:var(--purple); text-align:center;
+  }
+  .admin-card > p { font-size:0.72rem; color:var(--text-dim); text-align:center; text-transform:uppercase; letter-spacing:1px; margin-top:-6px; }
+  .admin-login-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .admin-login-row input {
+    background:var(--surface2); border:1.5px solid var(--border); border-radius:10px;
+    color:var(--text); font-family:'Outfit',sans-serif; font-size:0.95rem; padding:9px 10px;
+    outline:none; transition:border-color 0.2s; -webkit-appearance:none;
+    width:100%; box-sizing:border-box;
+  }
+  .admin-login-row input:focus { border-color:var(--purple); }
+  #admin-error { font-size:0.72rem; color:var(--red); text-align:center; min-height:1em; letter-spacing:0.5px; }
+  #btn-admin-login {
+    background:var(--purple); color:#fff; border:none; border-radius:12px;
+    font-family:'Bebas Neue',sans-serif; font-size:1.3rem; letter-spacing:3px;
+    padding:13px; cursor:pointer; transition:all 0.15s;
+  }
+  #btn-admin-login:active { transform:scale(0.97); }
+  #admin-export-panel { display:none; flex-direction:column; gap:10px; }
+  #admin-export-panel.show { display:flex; }
+  #admin-export-panel h3 { font-family:'Bebas Neue',sans-serif; font-size:1.1rem; letter-spacing:3px; color:var(--purple); text-align:center; }
+  #admin-db-stats {
+    background:var(--surface2); border-radius:10px; padding:10px 14px;
+    font-size:0.78rem; color:var(--text-dim); text-align:center; letter-spacing:0.5px;
+  }
+  #admin-db-stats strong { color:var(--text); }
+  .admin-export-btns { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .btn-export {
+    border:none; border-radius:12px; font-family:'Bebas Neue',sans-serif;
+    font-size:1.1rem; letter-spacing:2px; padding:12px 8px; cursor:pointer; transition:all 0.15s;
+  }
+  .btn-export:active { transform:scale(0.96); }
+  #btn-export-csv  { background:var(--green); color:#000; }
+  #btn-export-json { background:var(--surface2); color:var(--text); border:1px solid var(--border); }
+  #admin-export-status { font-size:0.7rem; color:var(--text-dim); text-align:center; min-height:1em; }
+  #admin-export-status.ok  { color:var(--green); }
+  #admin-export-status.err { color:var(--red); }
+  #btn-admin-close {
+    background:none; border:1px solid var(--border); border-radius:10px;
+    color:var(--text-dim); font-family:'Outfit',sans-serif; font-size:0.75rem;
+    padding:8px; cursor:pointer; text-transform:uppercase; letter-spacing:1px; transition:border-color 0.2s;
+  }
+
+  /* ══ HEADER ══ */
+  header {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:10px 18px; background:var(--surface);
+    border-bottom:1px solid var(--border); flex-shrink:0;
+  }
+  header h1 { font-family:'Bebas Neue',sans-serif; font-size:2rem; letter-spacing:3px; color:var(--green); line-height:1; }
+  header .subtitle { font-size:0.72rem; color:var(--text-dim); letter-spacing:1px; text-transform:uppercase; }
+  .header-right { display:flex; flex-direction:column; align-items:flex-end; gap:3px; }
+  .header-names { display:flex; flex-direction:column; align-items:flex-end; gap:1px; }
+  .header-name-runner   { font-size:0.8rem; font-weight:600; color:var(--text); letter-spacing:0.5px; }
+  .header-name-observer { font-size:0.65rem; color:var(--text-dim); letter-spacing:0.5px; }
+  #elapsed-label { font-family:'Bebas Neue',sans-serif; font-size:1.5rem; letter-spacing:2px; color:var(--text-dim); transition:color 0.3s; }
+  #elapsed-label.active { color:var(--orange); }
+
+  /* ══ MAIN ══ */
+  main { flex:1; display:grid; grid-template-columns:33.33% 1fr; overflow:hidden; }
+
+  .chrono-panel {
+    background:var(--surface); border-right:1px solid var(--border);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:12px; padding:14px 10px; position:relative;
+  }
+  .phase-badge {
+    font-size:0.65rem; text-transform:uppercase; letter-spacing:2px;
+    padding:4px 12px; border-radius:99px; font-weight:600; transition:all 0.4s;
+    background:var(--surface2); color:var(--text-dim); text-align:center;
+  }
+  .phase-badge.run  { background:rgba(0,230,118,0.15);  color:var(--green); }
+  .phase-badge.rest { background:rgba(255,109,45,0.15); color:var(--orange); }
+  .big-timer {
+    font-family:'Bebas Neue',sans-serif; font-size:clamp(4rem,10vw,6rem);
+    line-height:1; letter-spacing:4px; transition:color 0.4s; color:var(--text-dim); text-align:center;
+  }
+  .big-timer.run  { color:var(--green);  text-shadow:0 0 40px rgba(0,230,118,0.3); }
+  .big-timer.rest { color:var(--orange); text-shadow:0 0 40px rgba(255,109,45,0.3); }
+  .arc-wrap { position:relative; width:min(120px,18vw); height:min(120px,18vw); }
+  .arc-wrap svg { width:100%; height:100%; transform:rotate(-90deg); }
+  .arc-bg { fill:none; stroke:var(--surface2); stroke-width:7; }
+  .arc-fg { fill:none; stroke-width:7; stroke-linecap:round; transition:stroke-dashoffset 0.9s linear, stroke 0.4s; }
+  .arc-text {
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    font-family:'Bebas Neue',sans-serif; font-size:1.6rem; letter-spacing:2px;
+  }
+  .minute-dots { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--surface2); border:1.5px solid rgba(255,255,255,0.1); transition:all 0.3s; }
+  .dot.done    { background:var(--green); border-color:var(--green); box-shadow:0 0 6px var(--green-dim); }
+  .dot.current { background:var(--orange); border-color:var(--orange); animation:pulse-dot 0.8s infinite alternate; }
+  @keyframes pulse-dot { from{opacity:0.6;transform:scale(0.9)} to{opacity:1;transform:scale(1.2)} }
+  #minute-label { font-size:0.7rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:1.5px; }
+
+  .controls-panel { display:flex; flex-direction:column; padding:12px 16px; gap:10px; overflow-y:auto; }
+  .courses-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; }
+  .course-cell {
+    background:var(--surface2); border:1px solid var(--border); border-radius:10px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    padding:6px 4px; gap:2px; min-height:54px;
+  }
+  .course-cell.active { border-color:var(--orange); background:rgba(255,109,45,0.08); }
+  .course-cell.done   { border-color:var(--green-dim); }
+  .course-num   { font-size:0.6rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:1px; }
+  .course-plots { font-family:'Bebas Neue',sans-serif; font-size:1.5rem; line-height:1; color:var(--text); transition:color 0.2s; }
+  .course-cell.active .course-plots { color:var(--orange); }
+  .course-cell.done   .course-plots { color:var(--green); }
+
+  .counter-row { display:grid; grid-template-columns:1fr auto 1fr; gap:8px; align-items:center; }
+  .btn-plot {
+    border:none; cursor:pointer; border-radius:14px; font-family:'Bebas Neue',sans-serif;
+    font-size:2.5rem; line-height:1; transition:all 0.12s; padding:12px;
+    user-select:none; -webkit-user-select:none;
+  }
+  .btn-plot:active { transform:scale(0.93); }
+  #btn-add    { background:var(--green); color:#000; box-shadow:0 4px 20px rgba(0,230,118,0.25); }
+  #btn-add:disabled    { background:var(--surface2); color:var(--text-dim); box-shadow:none; cursor:not-allowed; }
+  #btn-remove { background:var(--surface2); color:var(--text-dim); border:1px solid var(--border); }
+  #btn-remove:disabled { cursor:not-allowed; opacity:0.4; }
+  .counter-display {
+    display:flex; flex-direction:column; align-items:center;
+    background:var(--surface2); border-radius:14px; padding:10px 8px; border:1px solid var(--border);
+  }
+  .counter-display .val { font-family:'Bebas Neue',sans-serif; font-size:clamp(2.2rem,6vw,3.5rem); line-height:1; color:var(--text); }
+  .counter-display .lbl { font-size:0.6rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:1.5px; text-align:center; }
+  .action-row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .btn-action {
+    border:none; cursor:pointer; border-radius:14px; font-family:'Bebas Neue',sans-serif;
+    font-size:1.4rem; letter-spacing:2px; padding:14px; transition:all 0.15s;
+  }
+  .btn-action:active { transform:scale(0.96); }
+  #btn-start { background:var(--blue); color:#fff; grid-column:1/-1; box-shadow:0 4px 24px rgba(61,139,255,0.3); }
+  #btn-start.started { background:var(--red); box-shadow:0 4px 24px rgba(255,59,92,0.3); }
+  #btn-reset { background:var(--surface2); color:var(--text-dim); border:1px solid var(--border); font-size:1rem; grid-column:1/-1; display:none; }
+
+  /* ══ RESULT OVERLAY ══ */
+  #result-overlay {
+    display:none; position:fixed; inset:0;
+    background:rgba(0,0,0,0.88); z-index:100;
+    flex-direction:column; align-items:center; justify-content:flex-start;
+    gap:12px; backdrop-filter:blur(10px); padding:16px 16px 28px; overflow-y:auto;
+  }
+  #result-overlay.show { display:flex; }
+
+  .result-card {
+    background:var(--surface); border:1px solid var(--border); border-radius:22px;
+    padding:22px 22px; max-width:500px; width:100%; text-align:center;
+  }
+  .result-title { font-family:'Bebas Neue',sans-serif; font-size:1.05rem; letter-spacing:4px; color:var(--text-dim); margin-bottom:8px; }
+  .result-names { display:flex; justify-content:space-between; gap:8px; margin-bottom:10px; text-align:left; }
+  .result-name-block { background:var(--surface2); border-radius:10px; padding:8px 12px; flex:1; min-width:0; }
+  .result-name-block .rlbl { font-size:0.58rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:1.5px; display:block; margin-bottom:2px; }
+  .result-name-block .rval { font-size:0.88rem; font-weight:600; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .result-vma { font-family:'Bebas Neue',sans-serif; font-size:clamp(3.5rem,14vw,5.5rem); line-height:1; color:var(--green); text-shadow:0 0 60px rgba(0,230,118,0.5); }
+  .result-unit { font-size:0.82rem; color:var(--text-dim); letter-spacing:1px; text-transform:uppercase; margin-bottom:4px; }
+  .result-distance-row { display:flex; justify-content:center; gap:14px; margin:8px 0 4px; }
+  .result-dist-block { background:var(--surface2); border-radius:10px; padding:8px 16px; text-align:center; }
+  .result-dist-block .dval { font-family:'Bebas Neue',sans-serif; font-size:1.5rem; color:var(--blue); line-height:1; }
+  .result-dist-block .dlbl { font-size:0.6rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:1px; }
+  .result-detail { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; margin-top:12px; }
+  .result-mini { background:var(--surface2); border-radius:8px; padding:6px 4px; font-size:0.65rem; color:var(--text-dim); }
+  .result-mini span { display:block; font-family:'Bebas Neue',sans-serif; font-size:1.1rem; color:var(--green); letter-spacing:1px; }
+  .result-formula { margin-top:10px; font-size:0.62rem; color:var(--text-dim); letter-spacing:0.5px; }
+
+  /* ── Historique ── */
+  .history-card {
+    background:var(--surface); border:1px solid var(--border); border-radius:20px;
+    padding:18px 18px; max-width:500px; width:100%;
+  }
+  .history-title {
+    font-family:'Bebas Neue',sans-serif; font-size:1rem; letter-spacing:3px;
+    color:var(--blue); margin-bottom:10px; text-align:center;
+  }
+  #history-loading { font-size:0.78rem; color:var(--text-dim); text-align:center; padding:6px 0; }
+  #history-list { display:flex; flex-direction:column; gap:6px; }
+  .history-row {
+    display:grid; grid-template-columns:1fr auto auto auto;
+    gap:8px; align-items:center;
+    background:var(--surface2); border-radius:10px; padding:8px 12px;
+    border:1px solid transparent;
+  }
+  .history-row.current-test { border-color:rgba(0,230,118,0.4); }
+  .history-date    { font-size:0.68rem; color:var(--text-dim); }
+  .history-reperes { font-size:0.75rem; color:var(--text-dim); }
+  .history-dist    { font-size:0.75rem; color:var(--blue); }
+  .history-vma     { font-family:'Bebas Neue',sans-serif; font-size:1.2rem; color:var(--green); letter-spacing:1px; white-space:nowrap; }
+  .history-vma.best { color:var(--orange); }
+  #history-chart-wrap { margin-top:12px; background:var(--surface2); border-radius:12px; padding:10px 8px 6px; }
+
+  /* Boutons résultats */
+  #fb-status { font-size:0.7rem; color:var(--text-dim); letter-spacing:1px; text-align:center; min-height:1.2em; transition:color 0.3s; }
+  #fb-status.ok  { color:var(--green); }
+  #fb-status.err { color:var(--red); }
+  #btn-close-result {
+    background:var(--green); color:#000; border:none; border-radius:14px;
+    font-family:'Bebas Neue',sans-serif; font-size:1.4rem; letter-spacing:2px;
+    padding:14px 40px; cursor:pointer; max-width:500px; width:100%;
+  }
+
+  @keyframes flash-green  { 0%,100%{background:var(--surface)} 50%{background:rgba(0,230,118,0.15)} }
+  @keyframes flash-orange { 0%,100%{background:var(--surface)} 50%{background:rgba(255,109,45,0.15)} }
+  .chrono-panel.flash-run  { animation:flash-green  0.25s ease; }
+  .chrono-panel.flash-rest { animation:flash-orange 0.25s ease; }
+</style>
+</head>
+<body>
+
+<!-- ══ MODAL IDENTITÉ ══ -->
+<div id="identity-modal">
+  <div class="identity-card">
+    <h2>Test VMA</h2>
+    <p>36″ course · 24″ pause · repères / 10m</p>
+
+    <div class="id-section">
+      <div class="id-section-title">🏃 Coureur</div>
+      <div class="id-row">
+        <div class="id-field">
+          <label for="runner-nom">Nom</label>
+          <input type="text" id="runner-nom" placeholder="NOM" autocomplete="family-name">
+        </div>
+        <div class="id-field">
+          <label for="runner-prenom">Prénom</label>
+          <input type="text" id="runner-prenom" placeholder="Prénom" autocomplete="given-name">
+        </div>
+      </div>
+    </div>
+
+    <div class="id-section">
+      <div class="id-section-title">👁 Observateur</div>
+      <div class="id-row">
+        <div class="id-field">
+          <label for="obs-nom">Nom</label>
+          <input type="text" id="obs-nom" placeholder="NOM" autocomplete="off">
+        </div>
+        <div class="id-field">
+          <label for="obs-prenom">Prénom</label>
+          <input type="text" id="obs-prenom" placeholder="Prénom" autocomplete="off">
+        </div>
+      </div>
+    </div>
+
+    <button id="btn-start-test">▶ COMMENCER</button>
+    <button id="btn-show-admin">⚙ Espace administrateur</button>
+  </div>
+</div>
+
+<!-- ══ MODAL ADMIN ══ -->
+<div id="admin-modal" class="hidden">
+  <div class="admin-card">
+    <h2>🔐 Administration</h2>
+    <p>Accès réservé</p>
+
+    <div id="admin-login-section">
+      <div class="admin-login-row" style="margin-bottom:8px;">
+        <input type="text"     id="admin-id"  placeholder="Identifiant"   autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+        <input type="password" id="admin-pwd" placeholder="Mot de passe"  autocomplete="off">
+      </div>
+      <div id="admin-error"></div>
+      <button id="btn-admin-login" style="margin-top:8px;width:100%;">CONNEXION</button>
+    </div>
+
+    <div id="admin-export-panel">
+      <h3>📊 Export de la base</h3>
+      <div id="admin-db-stats">Chargement…</div>
+      <div class="admin-export-btns">
+        <button class="btn-export" id="btn-export-csv">↓ Exporter CSV</button>
+        <button class="btn-export" id="btn-export-json">↓ Exporter JSON</button>
+      </div>
+      <div id="admin-export-status"></div>
+    </div>
+
+    <button id="btn-admin-close">✕ Fermer</button>
+  </div>
+</div>
+
+<!-- ══ HEADER ══ -->
+<header>
+  <div>
+    <h1>Test VMA</h1>
+    <div class="subtitle">36″ course · 24″ pause · repères / 10m</div>
+  </div>
+  <div class="header-right">
+    <div class="header-names">
+      <div class="header-name-runner"   id="hdr-runner">—</div>
+      <div class="header-name-observer" id="hdr-observer">—</div>
+    </div>
+    <div id="elapsed-label">0:00</div>
+    <div class="subtitle">durée du test</div>
+  </div>
+</header>
+
+<main>
+  <div class="chrono-panel" id="chrono-panel">
+    <div class="phase-badge" id="phase-badge">EN ATTENTE</div>
+    <div class="arc-wrap">
+      <svg viewBox="0 0 120 120">
+        <circle class="arc-bg" cx="60" cy="60" r="52"/>
+        <circle class="arc-fg" id="arc-fg" cx="60" cy="60" r="52"
+          stroke="var(--green)" stroke-dasharray="326.7" stroke-dashoffset="326.7"/>
+      </svg>
+      <div class="arc-text" id="arc-text">--</div>
+    </div>
+    <div class="big-timer" id="big-timer">--</div>
+    <div id="minute-label">MINUTE 0 / 10</div>
+    <div class="minute-dots" id="minute-dots"></div>
+  </div>
+
+  <div class="controls-panel">
+    <div class="courses-grid" id="courses-grid"></div>
+    <div class="counter-row">
+      <button class="btn-plot" id="btn-remove" disabled>−</button>
+      <div class="counter-display">
+        <div class="val" id="current-plots">0</div>
+        <div class="lbl">Repères franchis<br>cette minute</div>
+      </div>
+      <button class="btn-plot" id="btn-add" disabled>+</button>
+    </div>
+    <div class="action-row">
+      <button class="btn-action" id="btn-start">▶ DÉMARRER LE TEST</button>
+      <button class="btn-action" id="btn-reset">↺ RÉINITIALISER</button>
+    </div>
+  </div>
+</main>
+
+<!-- ══ RESULT OVERLAY ══ -->
+<div id="result-overlay">
+
+  <div class="result-card">
+    <div class="result-title">RÉSULTAT DU TEST VMA</div>
+    <div class="result-names">
+      <div class="result-name-block">
+        <span class="rlbl">🏃 Coureur</span>
+        <div class="rval" id="res-runner-name">—</div>
+      </div>
+      <div class="result-name-block">
+        <span class="rlbl">👁 Observateur</span>
+        <div class="rval" id="res-obs-name">—</div>
+      </div>
+    </div>
+    <div class="result-vma" id="result-vma-val">0</div>
+    <div class="result-unit">km/h — Vitesse Maximale Aérobie</div>
+    <div class="result-distance-row">
+      <div class="result-dist-block">
+        <div class="dval" id="res-total-reperes">0</div>
+        <div class="dlbl">Repères franchis</div>
+      </div>
+      <div class="result-dist-block">
+        <div class="dval" id="res-total-distance">0 m</div>
+        <div class="dlbl">Distance totale</div>
+      </div>
+    </div>
+    <div class="result-detail" id="result-detail"></div>
+    <div class="result-formula">VMA = (Nb repères ÷ 10) × 0,8 &nbsp;·&nbsp; Distance = Nb repères × 10 m</div>
+  </div>
+
+  <!-- Historique -->
+  <div class="history-card">
+    <div class="history-title">📈 HISTORIQUE DU COUREUR</div>
+    <div id="history-loading">Chargement…</div>
+    <div id="history-list"></div>
+    <div id="history-chart-wrap" style="display:none;">
+      <canvas id="history-chart" height="110"></canvas>
+    </div>
+  </div>
+
+  <div id="fb-status"></div>
+  <button id="btn-close-result">FERMER</button>
+</div>
+
+<!-- Chart.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+
+<script>
+// ══ AUDIO ══
+let audioCtx = null;
+function getAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+function beep(freq=880, dur=0.12, vol=1.0, delay=0) {
+  const ctx=getAudio(), t=ctx.currentTime+delay;
+  const osc=ctx.createOscillator(), gain=ctx.createGain();
+  osc.connect(gain); gain.connect(ctx.destination);
+  osc.type='square'; osc.frequency.value=freq;
+  gain.gain.setValueAtTime(vol,t);
+  gain.gain.exponentialRampToValueAtTime(0.001,t+dur);
+  osc.start(t); osc.stop(t+dur+0.01);
+}
+function threeBeeps(type) {
+  const freq = type==='run' ? 1320 : 880;
+  for(let i=0;i<3;i++) beep(freq,0.15,1.0,i*0.22);
+}
+
+// ══ STATE ══
+const TOTAL_MINUTES=10, RUN_SEC=36, REST_SEC=24, CYCLE_SEC=60;
+let running=false, minuteData=new Array(TOTAL_MINUTES).fill(null);
+let currentMinute=0, currentPlotsThisMinute=0, masterTimer=null, elapsedTotal=0;
+let runnerNom='', runnerPrenom='', obsNom='', obsPrenom='';
+let historyChartInstance=null;
+
+// ══ DOM refs ══
+const elElapsed       = document.getElementById('elapsed-label');
+const elPhaseBadge    = document.getElementById('phase-badge');
+const elBigTimer      = document.getElementById('big-timer');
+const elArcFg         = document.getElementById('arc-fg');
+const elArcText       = document.getElementById('arc-text');
+const elMinuteLabel   = document.getElementById('minute-label');
+const elDots          = document.getElementById('minute-dots');
+const elCoursesGrid   = document.getElementById('courses-grid');
+const elCurrentPlots  = document.getElementById('current-plots');
+const elBtnAdd        = document.getElementById('btn-add');
+const elBtnRemove     = document.getElementById('btn-remove');
+const elBtnStart      = document.getElementById('btn-start');
+const elBtnReset      = document.getElementById('btn-reset');
+const elChronoPanel   = document.getElementById('chrono-panel');
+const elResultOverlay = document.getElementById('result-overlay');
+const elResultVma     = document.getElementById('result-vma-val');
+const elResultDetail  = document.getElementById('result-detail');
+
+// ══════════════════════════════════════
+// MODAL IDENTITÉ
+// ══════════════════════════════════════
+document.getElementById('btn-start-test').addEventListener('click', () => {
+  runnerNom    = document.getElementById('runner-nom').value.trim().toUpperCase()   || '—';
+  runnerPrenom = document.getElementById('runner-prenom').value.trim()              || '—';
+  obsNom       = document.getElementById('obs-nom').value.trim().toUpperCase()      || '—';
+  obsPrenom    = document.getElementById('obs-prenom').value.trim()                 || '—';
+  document.getElementById('hdr-runner').textContent   = `🏃 ${runnerPrenom} ${runnerNom}`;
+  document.getElementById('hdr-observer').textContent = `👁 ${obsPrenom} ${obsNom}`;
+  document.getElementById('identity-modal').classList.add('hidden');
+});
+
+// ══════════════════════════════════════
+// MODAL ADMIN
+// ══════════════════════════════════════
+const ADMIN_ID='admin', ADMIN_PWD='0801628k';
+
+document.getElementById('btn-show-admin').addEventListener('click', () => {
+  document.getElementById('admin-id').value  = '';
+  document.getElementById('admin-pwd').value = '';
+  document.getElementById('admin-error').textContent = '';
+  document.getElementById('admin-login-section').style.display = 'block';
+  document.getElementById('admin-export-panel').classList.remove('show');
+  document.getElementById('admin-modal').classList.remove('hidden');
+});
+document.getElementById('btn-admin-close').addEventListener('click', () => {
+  document.getElementById('admin-modal').classList.add('hidden');
+});
+document.getElementById('btn-admin-login').addEventListener('click', async () => {
+  const id  = document.getElementById('admin-id').value.trim();
+  const pwd = document.getElementById('admin-pwd').value;
+  const err = document.getElementById('admin-error');
+  if (id !== ADMIN_ID || pwd !== ADMIN_PWD) {
+    err.textContent = '⚠️ Identifiant ou mot de passe incorrect.'; return;
+  }
+  err.textContent = '';
+  document.getElementById('admin-login-section').style.display = 'none';
+  document.getElementById('admin-export-panel').classList.add('show');
+  // Charger stats
+  const statsEl = document.getElementById('admin-db-stats');
+  statsEl.innerHTML = 'Chargement…';
+  if (typeof window._fbGetAll === 'function') {
+    const rows = await window._fbGetAll();
+    if (rows === null) {
+      statsEl.innerHTML = '⚠️ Impossible de joindre Firebase.';
+    } else {
+      const coureurs = new Set(rows.map(r => `${r.coureur?.nom}|${r.coureur?.prenom}`)).size;
+      statsEl.innerHTML = `<strong>${rows.length}</strong> test(s) · <strong>${coureurs}</strong> coureur(s) distinct(s)`;
+      window._adminData = rows;
+    }
+  } else {
+    statsEl.innerHTML = '⚠️ Firebase non configuré.';
+  }
+});
+
+// Export CSV
+document.getElementById('btn-export-csv').addEventListener('click', () => {
+  const rows = window._adminData;
+  if (!rows?.length) { showExportStatus('Aucune donnée à exporter.','err'); return; }
+  const header = ['Date','Coureur_Nom','Coureur_Prenom','Obs_Nom','Obs_Prenom','Reperes','Distance_m','VMA_kmh','Detail_minutes'];
+  const lines  = rows.map(r => {
+    const date = r.createdAt?.seconds
+      ? new Date(r.createdAt.seconds*1000).toLocaleString('fr-FR') : '';
+    return [
+      date, r.coureur?.nom||'', r.coureur?.prenom||'',
+      r.observateur?.nom||'', r.observateur?.prenom||'',
+      r.totalReperes??'', r.distanceMetres??'', r.vmaKmh??'',
+      (r.detailMinutes||[]).join('|')
+    ].map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',');
+  });
+  downloadText('export_vma_'+dateSuffix()+'.csv', '\uFEFF'+[header.join(','),...lines].join('\r\n'), 'text/csv;charset=utf-8');
+  showExportStatus('✅ Fichier CSV téléchargé.','ok');
+});
+
+// Export JSON
+document.getElementById('btn-export-json').addEventListener('click', () => {
+  const rows = window._adminData;
+  if (!rows?.length) { showExportStatus('Aucune donnée à exporter.','err'); return; }
+  const clean = rows.map(r => ({
+    ...r, createdAt: r.createdAt?.seconds ? new Date(r.createdAt.seconds*1000).toISOString() : null
+  }));
+  downloadText('export_vma_'+dateSuffix()+'.json', JSON.stringify(clean,null,2), 'application/json');
+  showExportStatus('✅ Fichier JSON téléchargé.','ok');
+});
+
+function showExportStatus(msg, cls) {
+  const el = document.getElementById('admin-export-status');
+  el.textContent = msg; el.className = cls||'';
+  setTimeout(() => { el.textContent=''; el.className=''; }, 4000);
+}
+function dateSuffix() {
+  const d=new Date();
+  return `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
+}
+function downloadText(filename, content, mimeType) {
+  const blob=new Blob([content],{type:mimeType}), url=URL.createObjectURL(blob);
+  const a=document.createElement('a'); a.href=url; a.download=filename;
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(url); a.remove(); }, 1000);
+}
+
+// ══════════════════════════════════════
+// BUILD UI
+// ══════════════════════════════════════
+function buildDots() {
+  elDots.innerHTML='';
+  for(let i=0;i<TOTAL_MINUTES;i++){
+    const d=document.createElement('div'); d.className='dot'; d.id=`dot-${i}`;
+    elDots.appendChild(d);
+  }
+}
+function buildCourses() {
+  elCoursesGrid.innerHTML='';
+  for(let i=0;i<TOTAL_MINUTES;i++){
+    const c=document.createElement('div'); c.className='course-cell'; c.id=`cell-${i}`;
+    c.innerHTML=`<div class="course-num">Course ${i+1}</div><div class="course-plots" id="cell-val-${i}">—</div>`;
+    elCoursesGrid.appendChild(c);
+  }
+}
+buildDots(); buildCourses();
+
+const ARC_CIRCUM=2*Math.PI*52;
+function setArc(ratio,colorVar) {
+  elArcFg.style.stroke=colorVar;
+  elArcFg.style.strokeDashoffset=ARC_CIRCUM*(1-ratio);
+}
+function getPhaseInfo(elapsed) {
+  const minute=Math.floor(elapsed/CYCLE_SEC), withinMin=elapsed%CYCLE_SEC;
+  const isRun=withinMin<RUN_SEC;
+  return { minute, withinMin, isRun,
+    phaseRemaining: isRun?(RUN_SEC-withinMin):(CYCLE_SEC-withinMin),
+    phaseTotal: isRun?RUN_SEC:REST_SEC };
+}
+
+function updateUI() {
+  const {minute,isRun,phaseRemaining,phaseTotal}=getPhaseInfo(elapsedTotal);
+  const eMin=Math.floor(elapsedTotal/60), eSec=elapsedTotal%60;
+  elElapsed.textContent=`${eMin}:${String(eSec).padStart(2,'0')}`;
+  elElapsed.classList.add('active');
+  elBigTimer.textContent=String(phaseRemaining).padStart(2,'0');
+  elBigTimer.className=`big-timer ${isRun?'run':'rest'}`;
+  elPhaseBadge.textContent=isRun?'🏃 COURSE':'⏸ RÉCUPÉRATION';
+  elPhaseBadge.className=`phase-badge ${isRun?'run':'rest'}`;
+  setArc((phaseTotal-phaseRemaining)/phaseTotal, isRun?'var(--green)':'var(--orange)');
+  elArcText.textContent=phaseRemaining;
+  elArcText.style.color=isRun?'var(--green)':'var(--orange)';
+  elMinuteLabel.textContent=`MINUTE ${minute+1} / ${TOTAL_MINUTES}`;
+  for(let i=0;i<TOTAL_MINUTES;i++){
+    const d=document.getElementById(`dot-${i}`);
+    d.className=i<minute?'dot done':i===minute?'dot current':'dot';
+  }
+  for(let i=0;i<TOTAL_MINUTES;i++){
+    const cell=document.getElementById(`cell-${i}`), val=document.getElementById(`cell-val-${i}`);
+    if(minuteData[i]!==null){ cell.className='course-cell done'; val.textContent=minuteData[i]; }
+    else if(i===minute)     { cell.className='course-cell active'; val.textContent=currentPlotsThisMinute; }
+    else                    { cell.className='course-cell'; val.textContent='—'; }
+  }
+  elCurrentPlots.textContent=currentPlotsThisMinute;
+  elBtnAdd.disabled=!isRun;
+  elBtnRemove.disabled=currentPlotsThisMinute<=0||!isRun;
+}
+
+function onRunStart()  { threeBeeps('run');  flashPanel('run'); }
+function onRestStart() {
+  threeBeeps('rest'); flashPanel('rest');
+  minuteData[currentMinute]=currentPlotsThisMinute;
+  document.getElementById(`cell-val-${currentMinute}`).textContent=currentPlotsThisMinute;
+  currentMinute++; currentPlotsThisMinute=0;
+}
+function flashPanel(type) {
+  elChronoPanel.classList.remove('flash-run','flash-rest');
+  void elChronoPanel.offsetWidth;
+  elChronoPanel.classList.add(`flash-${type}`);
+  setTimeout(()=>elChronoPanel.classList.remove(`flash-${type}`),300);
+}
+function tick() {
+  elapsedTotal++;
+  if(elapsedTotal>TOTAL_MINUTES*CYCLE_SEC){ endTest(); return; }
+  const w=elapsedTotal%CYCLE_SEC;
+  if(w===0) onRunStart(); else if(w===RUN_SEC) onRestStart();
+  updateUI();
+  if(elapsedTotal>=TOTAL_MINUTES*CYCLE_SEC) endTest();
+}
+
+elBtnStart.addEventListener('click',()=>{ getAudio(); running?stopTest():startTest(); });
+function startTest() {
+  running=true; elBtnStart.textContent='■ ARRÊTER LE TEST';
+  elBtnStart.classList.add('started'); elBtnReset.style.display='none';
+  onRunStart(); updateUI(); masterTimer=setInterval(tick,1000);
+}
+function stopTest() {
+  clearInterval(masterTimer); running=false;
+  elBtnStart.textContent='▶ DÉMARRER LE TEST'; elBtnStart.classList.remove('started');
+  elBtnReset.style.display='block'; elBtnAdd.disabled=true; elBtnRemove.disabled=true;
+}
+
+// ══════════════════════════════════════
+// END TEST — calcul VMA + firebase + historique
+// ══════════════════════════════════════
+async function endTest() {
+  stopTest();
+  if(minuteData[currentMinute]===null&&currentMinute<TOTAL_MINUTES)
+    minuteData[currentMinute]=currentPlotsThisMinute;
+
+  const validData    = minuteData.filter(v=>v!==null);
+  const totalReperes = validData.reduce((a,b)=>a+b,0);
+  const distanceM    = totalReperes*10;
+  const vmaKmh       = ((totalReperes/10)*0.8).toFixed(2);
+
+  // Bilan
+  elResultVma.textContent=vmaKmh;
+  document.getElementById('res-total-reperes').textContent  = totalReperes;
+  document.getElementById('res-total-distance').textContent = `${distanceM} m`;
+  document.getElementById('res-runner-name').textContent    = `${runnerPrenom} ${runnerNom}`;
+  document.getElementById('res-obs-name').textContent       = `${obsPrenom} ${obsNom}`;
+  elResultDetail.innerHTML='';
+  validData.forEach((v,i)=>{
+    const div=document.createElement('div'); div.className='result-mini';
+    div.innerHTML=`<span>${v}</span>C${i+1}`; elResultDetail.appendChild(div);
+  });
+  elResultOverlay.classList.add('show');
+
+  // Sauvegarde Firebase
+  const fbStatus=document.getElementById('fb-status');
+  fbStatus.textContent='⏳ Enregistrement…'; fbStatus.className='';
+  const payload={
+    coureur:{nom:runnerNom,prenom:runnerPrenom},
+    observateur:{nom:obsNom,prenom:obsPrenom},
+    totalReperes, distanceMetres:distanceM, vmaKmh:parseFloat(vmaKmh), detailMinutes:validData
+  };
+  if(typeof window._fbSaveResult==='function'){
+    const ok=await window._fbSaveResult(payload);
+    fbStatus.textContent=ok?'✅ Résultat enregistré':'⚠️ Enregistrement échoué (config Firebase ?)';
+    fbStatus.className=ok?'ok':'err';
+  } else {
+    fbStatus.textContent='⚠️ Firebase non configuré'; fbStatus.className='err';
+  }
+
+  // Historique
+  await loadHistory(runnerNom, runnerPrenom, parseFloat(vmaKmh));
+}
+
+// ══════════════════════════════════════
+// HISTORIQUE DU COUREUR
+// ══════════════════════════════════════
+async function loadHistory(nom, prenom, currentVma) {
+  const loadingEl   = document.getElementById('history-loading');
+  const listEl      = document.getElementById('history-list');
+  const chartWrapEl = document.getElementById('history-chart-wrap');
+  listEl.innerHTML  = ''; chartWrapEl.style.display='none';
+  loadingEl.textContent='Chargement de l\'historique…'; loadingEl.style.display='block';
+
+  if(typeof window._fbGetHistory!=='function'){
+    loadingEl.textContent='⚠️ Firebase non configuré.'; return;
+  }
+  const history=await window._fbGetHistory(nom,prenom);
+  if(history===null){ loadingEl.textContent='⚠️ Impossible de charger l\'historique.'; return; }
+  if(history.length===0){ loadingEl.textContent='Aucun test précédent pour ce coureur.'; return; }
+
+  loadingEl.style.display='none';
+  const bestVma=Math.max(...history.map(r=>r.vmaKmh??0));
+
+  history.forEach((r,idx)=>{
+    const isLast=idx===history.length-1;
+    const isBest=r.vmaKmh===bestVma&&history.length>1;
+    const date=r.createdAt?.seconds
+      ? new Date(r.createdAt.seconds*1000).toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit',year:'numeric'})
+      : '—';
+    const row=document.createElement('div');
+    row.className='history-row'+(isLast?' current-test':'');
+    row.innerHTML=`
+      <div class="history-date">${date}${isLast?'<br><span style="color:var(--green);font-size:0.58rem;">● ce test</span>':''}</div>
+      <div class="history-reperes">${r.totalReperes??'—'}&nbsp;rep.</div>
+      <div class="history-dist">${r.distanceMetres??'—'}&nbsp;m</div>
+      <div class="history-vma${isBest?' best':''}">${r.vmaKmh?.toFixed(2)??'—'}<span style="font-size:0.55rem;font-family:'Outfit',sans-serif;"> km/h</span>${isBest?' 🏆':''}</div>
+    `;
+    listEl.appendChild(row);
+  });
+
+  // Graphique si ≥ 2 tests
+  if(history.length>=2){
+    chartWrapEl.style.display='block';
+    const labels=history.map((r,i)=>
+      r.createdAt?.seconds
+        ? new Date(r.createdAt.seconds*1000).toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'})
+        : `T${i+1}`
+    );
+    const vmaValues=history.map(r=>r.vmaKmh??0);
+    if(historyChartInstance){ historyChartInstance.destroy(); }
+    historyChartInstance=new Chart(
+      document.getElementById('history-chart').getContext('2d'),{
+        type:'line',
+        data:{
+          labels,
+          datasets:[{
+            label:'VMA (km/h)',
+            data:vmaValues,
+            borderColor:'#00e676',
+            backgroundColor:'rgba(0,230,118,0.1)',
+            pointBackgroundColor:vmaValues.map(v=>v===bestVma?'#ff6d2d':'#00e676'),
+            pointRadius:5, pointHoverRadius:7, borderWidth:2, fill:true, tension:0.35
+          }]
+        },
+        options:{
+          responsive:true,
+          plugins:{
+            legend:{display:false},
+            tooltip:{
+              backgroundColor:'#1e2433', titleColor:'#7a8099', bodyColor:'#f0f2f8',
+              callbacks:{ label:ctx=>` ${ctx.parsed.y.toFixed(2)} km/h` }
+            }
+          },
+          scales:{
+            x:{ ticks:{color:'#7a8099',font:{size:10}}, grid:{color:'rgba(255,255,255,0.05)'} },
+            y:{ ticks:{color:'#7a8099',font:{size:10}}, grid:{color:'rgba(255,255,255,0.05)'},
+                suggestedMin:Math.max(0,Math.min(...vmaValues)-1) }
+          }
+        }
+      }
+    );
+  }
+}
+
+// ══ Reset ══
+elBtnReset.addEventListener('click',()=>{
+  minuteData=new Array(TOTAL_MINUTES).fill(null);
+  currentMinute=0; currentPlotsThisMinute=0; elapsedTotal=0;
+  elBtnReset.style.display='none';
+  elBtnStart.textContent='▶ DÉMARRER LE TEST'; elBtnStart.classList.remove('started');
+  elElapsed.textContent='0:00'; elElapsed.classList.remove('active');
+  elBigTimer.textContent='--'; elBigTimer.className='big-timer';
+  elPhaseBadge.textContent='EN ATTENTE'; elPhaseBadge.className='phase-badge';
+  elArcFg.style.strokeDashoffset=ARC_CIRCUM; elArcText.textContent='--';
+  elCurrentPlots.textContent='0';
+  elBtnAdd.disabled=true; elBtnRemove.disabled=true;
+  elMinuteLabel.textContent='MINUTE 0 / 10';
+  buildDots(); buildCourses();
+  elResultOverlay.classList.remove('show');
+  ['runner-nom','runner-prenom','obs-nom','obs-prenom'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('identity-modal').classList.remove('hidden');
+});
+
+document.getElementById('btn-close-result').addEventListener('click',()=>{
+  elResultOverlay.classList.remove('show');
+});
+
+elBtnAdd.addEventListener('click',()=>{
+  currentPlotsThisMinute++;
+  elCurrentPlots.textContent=currentPlotsThisMinute; elBtnRemove.disabled=false;
+  elCurrentPlots.style.color='var(--green)';
+  setTimeout(()=>elCurrentPlots.style.color='',200);
+  const c=document.getElementById(`cell-val-${currentMinute}`); if(c) c.textContent=currentPlotsThisMinute;
+});
+elBtnRemove.addEventListener('click',()=>{
+  if(currentPlotsThisMinute>0){
+    currentPlotsThisMinute--;
+    elCurrentPlots.textContent=currentPlotsThisMinute;
+    elBtnRemove.disabled=currentPlotsThisMinute<=0;
+    const c=document.getElementById(`cell-val-${currentMinute}`); if(c) c.textContent=currentPlotsThisMinute;
+  }
+});
+
+setArc(0,'var(--green)');
+</script>
+</body>
+</html>
